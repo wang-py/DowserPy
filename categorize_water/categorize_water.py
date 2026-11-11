@@ -1,6 +1,6 @@
 import numpy as np
 import argparse
-from tqdm import tqdm
+from scipy.spatial import cKDTree
 from pdb_input_processing import read_pdb, parse_coords
 
 # water residues and the oxygen names they use
@@ -65,7 +65,7 @@ def is_on_surface(water_coords, surface_points, radius=3):
     water_coords: N x 3 array
     array that contains all xyz of water oxygens
 
-    surface_points: N x 6 array
+    surface_points: M x 6 array
     array that contains all xyz and normal vectors of the surface points
 
     radius: float
@@ -73,25 +73,15 @@ def is_on_surface(water_coords, surface_points, radius=3):
     ----------------------------------------------------------------------------
 
     Returns:
-    True if the water oxygen is on the surface, False if not
-
+    N boolean array, True where the water oxygen is within radius of any
+    surface point
     """
-    surface_coor = surface_points[:, 0:3]
-    # surface_normal = surface_points[:, 3:]
-    delta = water_coords - surface_coor
-    delta_sq = np.square(delta)
-    dist = np.sqrt(np.sum(delta_sq, axis=1))
-    dist_check = dist <= radius
-    if not dist_check.any():
-        return False
-    # water_in_range = delta[dist_check]
-    # vec_in_range = surface_normal[dist_check]
-    # dist_along_normal = np.dot(water_in_range, vec_in_range.T)
-    # normal_check = dist_along_normal > 0
-    # if normal_check.any():
-    #     return True
+    # the nearest surface point decides, so one KD tree query per water
+    # replaces checking every surface point
+    tree = cKDTree(surface_points[:, 0:3])
+    dist, _ = tree.query(water_coords, distance_upper_bound=radius)
 
-    return True
+    return dist <= radius
 
 
 def get_surface_and_internal_water(water_data, surface_points, radius=3):
@@ -113,14 +103,10 @@ def get_surface_and_internal_water(water_data, surface_points, radius=3):
     surface_water: xyz for surface water
     internal_water: xyz for internal_water
     """
-    surface_water = []
-    internal_water = []
-    for one_water in tqdm(water_data):
-        one_xyz = np.array(parse_coords(one_water))
-        if is_on_surface(one_xyz, surface_points, radius):
-            surface_water.append(one_water)
-        else:
-            internal_water.append(one_water)
+    water_xyz = np.array([parse_coords(w) for w in water_data]).reshape(-1, 3)
+    on_surface = is_on_surface(water_xyz, surface_points, radius)
+    surface_water = [w for w, s in zip(water_data, on_surface) if s]
+    internal_water = [w for w, s in zip(water_data, on_surface) if not s]
 
     return surface_water, internal_water
 
